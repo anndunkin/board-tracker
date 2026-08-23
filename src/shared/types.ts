@@ -46,6 +46,23 @@ export interface DeadlineFilter { include_completed?: boolean; company_id?: numb
 export interface DashboardData { counts: Record<PositionStatus, number>; upcoming: Array<Position & { company_name: string }>; upcoming_vesting: UpcomingVesting[]; missing_documents: MissingDocument[]; deadlines: DeadlineItem[]; }
 export interface DocumentOpenResult { ok: boolean; error?: string; }
 
+/** A company profile field that can differ between the two companies being merged. */
+export type MergeableCompanyField = 'name' | 'business_summary' | 'sector' | 'website' | 'board_size' | 'other_board_members' | 'meeting_cadence' | 'notes';
+/** One field where the two companies disagree. Blank on either side is never a conflict — the non-blank value is kept automatically. */
+export interface MergeFieldConflict { field: MergeableCompanyField; keep_value: string | null; other_value: string | null; }
+/** Which side's value to keep for a conflicting field: the record kept after the merge, or the one being absorbed. */
+export type MergeFieldResolution = 'keep' | 'other';
+export type MergeSelections = Partial<Record<MergeableCompanyField, MergeFieldResolution>>;
+export interface MergePreview {
+  keep: Company;
+  other: Company;
+  conflicts: MergeFieldConflict[];
+  moved_positions: number;
+  moved_documents: number;
+  moved_deadlines: number;
+  moved_aliases: number;
+}
+
 export type ImportOperationKind = 'company' | 'company_fields' | 'position' | 'compensation' | 'vesting' | 'document' | 'instrument_type';
 export type ImportOperationAction = 'create' | 'update' | 'conflict' | 'skip' | 'blocked';
 export interface ImportChange { field: string; from: string | null; to: string; overwrite: boolean; }
@@ -66,7 +83,7 @@ export interface ImportFileResult { file_path: string; file_name: string; conten
 
 export interface BoardTrackerApi {
   dashboard: () => Promise<DashboardData>;
-  companies: { list: (search?: string) => Promise<Company[]>; get: (id: number) => Promise<CompanyDetail | null>; create: (input: CompanyInput) => Promise<Company>; update: (id: number, input: CompanyInput) => Promise<Company>; delete: (id: number) => Promise<void>; copyResearchPrompt: (name: string, website?: string | null) => Promise<string>; addAlias: (id: number, name: string) => Promise<CompanyAlias>; deleteAlias: (aliasId: number) => Promise<void>; };
+  companies: { list: (search?: string) => Promise<Company[]>; get: (id: number) => Promise<CompanyDetail | null>; create: (input: CompanyInput) => Promise<Company>; update: (id: number, input: CompanyInput) => Promise<Company>; delete: (id: number) => Promise<void>; copyResearchPrompt: (name: string, website?: string | null) => Promise<string>; addAlias: (id: number, name: string) => Promise<CompanyAlias>; deleteAlias: (aliasId: number) => Promise<void>; mergePreview: (keepId: number, otherId: number) => Promise<MergePreview>; merge: (keepId: number, otherId: number, selections: MergeSelections) => Promise<CompanyDetail>; };
   positions: { create: (input: PositionInput) => Promise<Position>; update: (id: number, input: PositionInput) => Promise<Position>; delete: (id: number) => Promise<void>; };
   compensation: { create: (input: CompensationInput) => Promise<Compensation>; update: (id: number, input: CompensationInput) => Promise<Compensation>; delete: (id: number) => Promise<void>; };
   instrumentTypes: { list: () => Promise<InstrumentType[]>; create: (input: InstrumentTypeInput) => Promise<InstrumentType>; update: (id: number, input: InstrumentTypeInput) => Promise<InstrumentType>; delete: (id: number) => Promise<void>; };

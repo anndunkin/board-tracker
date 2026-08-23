@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0] — 2026-08-22
+
+### Added
+- **Merge two company records into one.** When the same company ended up entered twice — a rename
+  caught only on one record, an acquisition, or just a duplicate typed in twice — open either
+  company and choose "Merge with another company," then pick the other record from a dropdown (you
+  can flip which side is kept before merging). Every position, document, deadline, and former name
+  on the company being merged away moves to the one you keep, and its name is recorded as a former
+  name of the survivor so old imports and research notes written against it still find the right
+  company. Where the two records agree, or one side is simply blank, the merge fills that in without
+  asking. Where they genuinely disagree — name, business summary, sector, website, board size, other
+  board members, meeting cadence, notes — you're shown both values side by side and choose which one
+  survives before anything is written. The whole thing runs as a single transaction: either every
+  reassignment and the resolved field values commit together, or nothing does.
+
 ## [0.7.1] — 2026-08-09
 
 ### Fixed

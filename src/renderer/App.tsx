@@ -2,9 +2,11 @@ import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { companyResearchPrompt } from '../shared/research-prompt';
 import { dueLabel } from '../shared/deadlines';
-import type { Company, CompanyAlias, CompanyDetail, CompanyInput, Compensation, CompensationFrequency, CompensationInput, CompensationType, DashboardData, Deadline, DeadlineInput, DeadlineItem, DeadlineType, Document, DocumentInput, ImportBatch, ImportFileResult, ImportNotice, ImportOperation, ImportOperationAction, ImportPlan, ImportSelections, InstrumentType, InstrumentTypeInput, Position, PositionInput, PositionStatus, PositionType, VestingCadence, VestingSchedule, VestingScheduleInput, VestingScheduleType } from '../shared/types';
+import type { Company, CompanyAlias, CompanyDetail, CompanyInput, Compensation, CompensationFrequency, CompensationInput, CompensationType, DashboardData, Deadline, DeadlineInput, DeadlineItem, DeadlineType, Document, DocumentInput, ImportBatch, ImportFileResult, ImportNotice, ImportOperation, ImportOperationAction, ImportPlan, ImportSelections, InstrumentType, InstrumentTypeInput, MergeFieldResolution, MergePreview, MergeSelections, MergeableCompanyField, Position, PositionInput, PositionStatus, PositionType, VestingCadence, VestingSchedule, VestingScheduleInput, VestingScheduleType } from '../shared/types';
 
-type Modal = null | { kind: 'deadline'; item?: DeadlineItem } | { kind: 'company'; item?: Company } | { kind: 'position'; item?: Position } | { kind: 'compensation'; positionId: number; item?: Compensation } | { kind: 'instrument-type'; item?: InstrumentType } | { kind: 'document'; item?: Document; focusFile?: boolean } | { kind: 'research'; item: CompanyDetail };
+type Modal = null | { kind: 'deadline'; item?: DeadlineItem } | { kind: 'company'; item?: Company } | { kind: 'position'; item?: Position } | { kind: 'compensation'; positionId: number; item?: Compensation } | { kind: 'instrument-type'; item?: InstrumentType } | { kind: 'document'; item?: Document; focusFile?: boolean } | { kind: 'research'; item: CompanyDetail } | { kind: 'merge'; item: CompanyDetail };
+/** Human labels for the fields a merge can conflict on, in the order they are shown. */
+const mergeFieldLabels: Record<MergeableCompanyField, string> = { name: 'Company name', business_summary: 'Business summary', sector: 'Sector', website: 'Website', board_size: 'Board size', other_board_members: 'Other board members', meeting_cadence: 'Meeting cadence', notes: 'Notes' };
 const documentTypes = ['board_agreement', 'offer_letter', 'grant_agreement', 'nda', 'confirmation_of_shares'];
 const deadlineTypes: DeadlineType[] = ['board_meeting', 'decision', 'filing', 'document', 'review', 'payment', 'other'];
 /** Where a derived deadline came from, said plainly, so nobody wonders why they cannot edit it. */
@@ -84,7 +86,8 @@ function App() {
     </main>
     <DialogLayer>
       {modal?.kind === 'research' && <ResearchModal detail={modal.item} close={() => setModal(null)} />}
-      {modal && modal.kind !== 'research' && <ModalForm modal={modal} detail={detail} companies={companies} instrumentTypes={instrumentTypes} close={() => setModal(null)} openInstrumentTypes={openInstrumentTypes} submit={mutate} />}
+      {modal?.kind === 'merge' && <MergeModal detail={modal.item} companies={companies} close={() => setModal(null)} onMerged={(keptId) => { setModal(null); setMessage(`${modal.item.name} was merged into the kept company.`); refreshDashboard(); refreshCompanies(); refreshDeadlines(); refreshDetail(keptId); }} />}
+      {modal && modal.kind !== 'research' && modal.kind !== 'merge' && <ModalForm modal={modal} detail={detail} companies={companies} instrumentTypes={instrumentTypes} close={() => setModal(null)} openInstrumentTypes={openInstrumentTypes} submit={mutate} />}
     </DialogLayer>
   </div>;
 }
@@ -358,10 +361,89 @@ function ResearchModal({ detail, close }: { detail: CompanyDetail; close: () => 
   </section></div>;
 }
 
+/**
+ * Combine two company records into one. The company you opened this from is always offered as
+ * the one to keep, but you can flip that before picking the other side — either way the losing
+ * record's positions, documents, deadlines, and former names move over and it is deleted.
+ * Conflicting fields (both sides non-blank and different) are listed for you to resolve; a field
+ * blank on one side is simply filled in from the other without asking.
+ */
+function MergeModal({ detail, companies, close, onMerged }: { detail: CompanyDetail; companies: Company[]; close: () => void; onMerged: (keptId: number) => void }) {
+  const [keepId, setKeepId] = useState(detail.id);
+  const [otherId, setOtherId] = useState('');
+  const [preview, setPreview] = useState<MergePreview | null>(null);
+  const [selections, setSelections] = useState<MergeSelections>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const options = companies.filter((company) => company.id !== keepId);
+  const keepCompany = companies.find((company) => company.id === keepId) ?? detail;
+
+  useEffect(() => {
+    setSelections({});
+    setError('');
+    if (!otherId) { setPreview(null); return; }
+    let live = true;
+    window.boardTracker.companies.mergePreview(keepId, Number(otherId)).then((next) => { if (live) setPreview(next); }).catch((caught) => { if (live) { setPreview(null); setError(caught instanceof Error ? caught.message : String(caught)); } });
+    return () => { live = false; };
+  }, [keepId, otherId]);
+
+  const swap = () => { if (!otherId) return; const previousKeep = keepId; setKeepId(Number(otherId)); setOtherId(String(previousKeep)); };
+  const runMerge = async () => {
+    if (!preview) return;
+    setBusy(true); setError('');
+    try { await window.boardTracker.companies.merge(preview.keep.id, preview.other.id, selections); onMerged(preview.keep.id); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
+    finally { setBusy(false); }
+  };
+  const moved = preview ? [preview.moved_positions && `${preview.moved_positions} position${preview.moved_positions === 1 ? '' : 's'}`, preview.moved_documents && `${preview.moved_documents} document${preview.moved_documents === 1 ? '' : 's'}`, preview.moved_deadlines && `${preview.moved_deadlines} deadline${preview.moved_deadlines === 1 ? '' : 's'}`].filter(Boolean) as string[] : [];
+
+  useBackgroundScrollLock();
+  useDialogHitTestRefresh();
+  return <div className="modal-backdrop" role="presentation"><section className="modal merge-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div className="modal-header"><h2 id="modal-title">Merge companies</h2><button onClick={close} aria-label="Close dialog">×</button></div>
+    <div className="merge-body">
+      <p className="merge-intro">Pick the other company to merge in. Its positions, documents, deadlines, and former names all move to the company you keep, and it is then deleted — this cannot be undone.</p>
+      <div className="merge-picker">
+        <label>Keep<select value={keepId} onChange={(event) => { setKeepId(Number(event.target.value)); setOtherId(''); }}>{companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select></label>
+        <button type="button" className="merge-swap" onClick={swap} disabled={!otherId} aria-label="Swap which company is kept" title="Swap which company is kept">⇄</button>
+        <label>Merge in and delete<select value={otherId} onChange={(event) => setOtherId(event.target.value)}><option value="">Choose a company…</option>{options.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select></label>
+      </div>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      {preview && <>
+        <p className="merge-summary">
+          {moved.length ? <>Moves {moved.join(', ')} from <strong>{preview.other.name}</strong> onto <strong>{preview.keep.name}</strong>.</> : <><strong>{preview.other.name}</strong> has no positions, documents, or deadlines to move.</>}{' '}
+          <strong>{preview.other.name}</strong> is kept as a former name so imports and research written against it still find <strong>{preview.keep.name}</strong>.
+        </p>
+
+        {preview.conflicts.length > 0 && <div className="merge-conflicts">
+          <p className="merge-conflicts-hint">These fields differ between the two companies. Choose which one to keep for each.</p>
+          {preview.conflicts.map((conflict) => {
+            const choice: MergeFieldResolution = selections[conflict.field] ?? 'keep';
+            return <fieldset className="merge-conflict" key={conflict.field}>
+              <legend>{mergeFieldLabels[conflict.field]}</legend>
+              <label className={`merge-option ${choice === 'keep' ? 'selected' : ''}`}>
+                <input type="radio" name={`merge-${conflict.field}`} checked={choice === 'keep'} onChange={() => setSelections((current) => ({ ...current, [conflict.field]: 'keep' }))} />
+                <span><small>{keepCompany.name}</small>{conflict.keep_value || '—'}</span>
+              </label>
+              <label className={`merge-option ${choice === 'other' ? 'selected' : ''}`}>
+                <input type="radio" name={`merge-${conflict.field}`} checked={choice === 'other'} onChange={() => setSelections((current) => ({ ...current, [conflict.field]: 'other' }))} />
+                <span><small>{preview.other.name}</small>{conflict.other_value || '—'}</span>
+              </label>
+            </fieldset>;
+          })}
+        </div>}
+      </>}
+    </div>
+    <div className="modal-actions"><button type="button" className="button secondary" onClick={close}>Cancel</button><button type="button" className="button danger" onClick={() => void runMerge()} disabled={!preview || busy}>{busy ? 'Merging…' : 'Merge companies'}</button></div>
+  </section></div>;
+}
+
 function CompanyDetailPage({ detail, back, openModal, openDocument, onDelete }: { detail: CompanyDetail; back: () => void; openModal: (modal: Modal) => void; openDocument: (item: Document) => void; onDelete: () => void }) {
   const field = (name: string, value: string | number | null | undefined) => value != null && value !== '' ? <div className="detail-field"><dt>{name}</dt><dd>{value}</dd></div> : null;
   return <>
-    <header className="page-header detail-header"><div><button className="back" onClick={back}>← Companies</button><p className="eyebrow">Company record</p><h1>{detail.name}</h1><p className="lede">{detail.sector || 'No sector entered'}</p></div><div className="header-actions"><button className="button secondary" onClick={() => openModal({ kind: 'research', item: detail })}>Research this company</button><button className="button secondary" onClick={() => openModal({ kind: 'company', item: detail })}>Edit company</button><button className="button danger" onClick={onDelete}>Delete</button></div></header>
+    <header className="page-header detail-header"><div><button className="back" onClick={back}>← Companies</button><p className="eyebrow">Company record</p><h1>{detail.name}</h1><p className="lede">{detail.sector || 'No sector entered'}</p></div><div className="header-actions"><button className="button secondary" onClick={() => openModal({ kind: 'research', item: detail })}>Research this company</button><button className="button secondary" onClick={() => openModal({ kind: 'company', item: detail })}>Edit company</button><button className="button secondary" onClick={() => openModal({ kind: 'merge', item: detail })}>Merge with another company</button><button className="button danger" onClick={onDelete}>Delete</button></div></header>
     <FormerNames detail={detail} />
     <section className="company-info content-card"><dl>{field('Business summary', detail.business_summary)}{field('Website', detail.website)}{field('Board size', detail.board_size)}{field('Other board members', detail.other_board_members)}{field('Meeting cadence', detail.meeting_cadence)}{field('Notes', detail.notes)}</dl></section>
     <section className="documents-section"><div className="section-heading"><div><p className="eyebrow">Records</p><h2>Documents</h2></div><button className="button" onClick={() => openModal({ kind: 'document' })}>Link document</button></div>{detail.documents.length ? <div className="document-list">{detail.documents.map((item) => <article className={`document-card ${item.status}`} key={item.id}><div className="document-title"><div><span className={`badge ${item.status}`}>{item.status}</span><h3>{item.file_name || label(item.document_type)}</h3><p>{label(item.document_type)} · {documentContext(item)}{item.document_date ? ` · ${date(item.document_date)}` : ''}</p></div><div className="compact-actions">{item.status === 'missing' ? <button onClick={() => openModal({ kind: 'document', item, focusFile: true })}>Attach file now</button> : <button onClick={() => void openDocument(item)}>Open</button>}<button onClick={() => openModal({ kind: 'document', item })}>Edit</button><button className="text-danger" onClick={() => { if (window.confirm('Delete this document record? This removes only the Board Tracker link and metadata; the original file on disk will not be deleted.')) void window.boardTracker.documents.delete(item.id).then(() => window.dispatchEvent(new Event('records-changed'))); }}>Delete</button></div></div>{item.description && <p className="document-description">{item.description}</p>}{item.status === 'missing' && <p className="missing-note">This expected document has not been linked yet.</p>}</article>)}</div> : <Empty title="No documents linked" text="Link agreements, grant records, and other files without copying them into the app." />}</section>

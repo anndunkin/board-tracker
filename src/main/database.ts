@@ -5,7 +5,10 @@ import { runMigrations } from './migrations';
 import { calculateVestingSummary, withEffectiveEnd } from './vesting';
 import { buildDeadlineItems, today, type DeadlineRow } from '../shared/deadlines';
 import { positiveId, validateCompensation, validateCompany, validateDeadline, validateDocument, validateInstrumentType, validatePosition, validateVestingSchedule, ValidationError } from './validation';
-import type { Company, CompanyAlias, CompanyDetail, CompanyInput, Compensation, CompensationInput, DashboardData, Deadline, DeadlineFilter, DeadlineItem, DeadlineInput, Document, DocumentInput, ImportBatch, ImportPlan, ImportSelections, InstrumentType, InstrumentTypeInput, Position, PositionInput, UpcomingVesting, VestingSchedule, VestingScheduleInput } from '../shared/types';
+import type { Company, CompanyAlias, CompanyDetail, CompanyInput, Compensation, CompensationInput, DashboardData, Deadline, DeadlineFilter, DeadlineItem, DeadlineInput, Document, DocumentInput, ImportBatch, ImportPlan, ImportSelections, InstrumentType, InstrumentTypeInput, MergePreview, MergeSelections, MergeableCompanyField, Position, PositionInput, UpcomingVesting, VestingSchedule, VestingScheduleInput } from '../shared/types';
+
+/** Text fields compared for conflicts when merging two companies. board_size is numeric and handled alongside them. */
+const mergeableTextFields: Exclude<MergeableCompanyField, 'name' | 'board_size'>[] = ['business_summary', 'sector', 'website', 'other_board_members', 'meeting_cadence', 'notes'];
 
 /** "Advisory board (current)" — enough to tell two positions at the same company apart. */
 const positionLabel = `(REPLACE(p.position_type,'_',' ') || ' (' || p.status || ')')`;
@@ -72,6 +75,74 @@ export class BoardTrackerDatabase {
 
   deleteCompanyAlias(aliasId: number): void { const result = this.db.prepare('DELETE FROM company_aliases WHERE id=?').run(positiveId(aliasId, 'Former name')); this.ensureChange(result, 'Former name'); }
   deleteCompany(id: number): void { const result = this.db.prepare('DELETE FROM companies WHERE id=?').run(positiveId(id, 'Company')); this.ensureChange(result, 'Company'); }
+
+  /**
+   * What merging `otherId` into `keepId` would do: every profile field where the two disagree (so
+   * the caller can ask which to keep), plus how many positions, documents, deadlines, and former
+   * names would move over. Nothing is written here — {@link mergeCompanies} performs the real
+   * change once the conflicts are resolved.
+   */
+  mergeCompanyPreview(keepId: number, otherId: number): MergePreview {
+    const keep = this.db.prepare('SELECT * FROM companies WHERE id=?').get(positiveId(keepId, 'Company')) as Company | undefined;
+    const other = this.db.prepare('SELECT * FROM companies WHERE id=?').get(positiveId(otherId, 'Company')) as Company | undefined;
+    if (!keep) throw new ValidationError('The company to keep was not found.');
+    if (!other) throw new ValidationError('The company to merge in was not found.');
+    if (keep.id === other.id) throw new ValidationError('Choose two different companies to merge.');
+    const conflicts: MergePreview['conflicts'] = [{ field: 'name', keep_value: keep.name, other_value: other.name }];
+    for (const field of mergeableTextFields) { const keepValue = keep[field] as string | null; const otherValue = other[field] as string | null; if (keepValue && otherValue && keepValue.trim().toLowerCase() !== otherValue.trim().toLowerCase()) conflicts.push({ field, keep_value: keepValue, other_value: otherValue }); }
+    if (keep.board_size != null && other.board_size != null && keep.board_size !== other.board_size) conflicts.push({ field: 'board_size', keep_value: String(keep.board_size), other_value: String(other.board_size) });
+    const moved_positions = this.db.prepare('SELECT COUNT(*) FROM positions WHERE company_id=?').pluck().get(other.id) as number;
+    const moved_documents = this.db.prepare('SELECT COUNT(*) FROM documents WHERE company_id=?').pluck().get(other.id) as number;
+    const moved_deadlines = this.db.prepare('SELECT COUNT(*) FROM deadlines WHERE company_id=?').pluck().get(other.id) as number;
+    const moved_aliases = (this.db.prepare('SELECT COUNT(*) FROM company_aliases WHERE company_id=?').pluck().get(other.id) as number) + 1; // +1 for other's own name, kept as an alias.
+    return { keep, other, conflicts, moved_positions, moved_documents, moved_deadlines, moved_aliases };
+  }
+
+  /**
+   * Merge `otherId` into `keepId`: positions, documents, deadlines, and former names move to the
+   * kept company, `other`'s name is recorded as a former name of it (so an import or search for
+   * the merged-away name still finds this company), conflicting fields take whichever side
+   * `selections` says to keep, and `other` is deleted. Runs as one transaction — either everything
+   * above happens or nothing does.
+   */
+  mergeCompanies(keepId: number, otherId: number, selections: MergeSelections = {}): CompanyDetail {
+    const preview = this.mergeCompanyPreview(keepId, otherId);
+    const resolve = (field: MergeableCompanyField): string | number | null => { const conflict = preview.conflicts.find((item) => item.field === field); const fromOther = (preview.other as unknown as Record<string, unknown>)[field] as string | number | null; const fromKeep = (preview.keep as unknown as Record<string, unknown>)[field] as string | number | null; if (!conflict) return fromKeep ?? fromOther ?? null; return (selections[field] ?? 'keep') === 'other' ? fromOther : fromKeep; };
+    return this.db.transaction(() => {
+      // Move dependent records before deleting `other`, since positions and deadlines cascade on
+      // delete and documents require a company_id — none of this may survive past the DELETE below.
+      this.db.prepare('UPDATE positions SET company_id=? WHERE company_id=?').run(preview.keep.id, preview.other.id);
+      this.db.prepare('UPDATE documents SET company_id=? WHERE company_id=?').run(preview.keep.id, preview.other.id);
+      this.db.prepare('UPDATE deadlines SET company_id=? WHERE company_id=?').run(preview.keep.id, preview.other.id);
+      // Former names of `other` become former names of `keep`; a name already remembered for `keep`
+      // (including `keep`'s own current name) is dropped rather than fought over. Aliased names are
+      // globally unique, so a name still owned by `other` must be deleted — not just have a second
+      // copy inserted for `keep` — or the insert would collide with `other`'s own still-live row.
+      const otherAliases = this.db.prepare('SELECT id, name, source FROM company_aliases WHERE company_id=?').all(preview.other.id) as Array<{ id: number; name: string; source: 'rename' | 'manual' }>;
+      const addAlias = this.db.prepare('INSERT OR IGNORE INTO company_aliases(company_id,name,source) VALUES (?,?,?)');
+      const deleteAliasById = this.db.prepare('DELETE FROM company_aliases WHERE id=?');
+      for (const alias of otherAliases) {
+        deleteAliasById.run(alias.id);
+        if (alias.name.toLowerCase() !== preview.keep.name.toLowerCase()) addAlias.run(preview.keep.id, alias.name, alias.source);
+      }
+      if (preview.other.name.toLowerCase() !== preview.keep.name.toLowerCase()) addAlias.run(preview.keep.id, preview.other.name, 'rename');
+      this.db.prepare('DELETE FROM company_aliases WHERE company_id=?').run(preview.other.id);
+      const resolved: Required<CompanyInput> = { name: String(resolve('name')), business_summary: resolve('business_summary') as string | null, sector: resolve('sector') as string | null, website: resolve('website') as string | null, board_size: resolve('board_size') as number | null, other_board_members: resolve('other_board_members') as string | null, meeting_cadence: resolve('meeting_cadence') as string | null, notes: resolve('notes') as string | null };
+      const chosenName = resolved.name.toLowerCase();
+      // If the merged-away name was chosen, it must not remain as its own alias, or a rename below
+      // (which records the old name as an alias) would collide with it.
+      this.db.prepare('DELETE FROM company_aliases WHERE company_id=? AND name=? COLLATE NOCASE').run(preview.keep.id, resolved.name);
+      const v = validateCompany(resolved);
+      // `other` still owns its row in `companies` (name is UNIQUE there) and all of its dependent
+      // data has already been moved off above, so it must be deleted before `keep` can be renamed
+      // to a name `other` currently holds — otherwise choosing "other"'s name for a conflict would
+      // collide with `other`'s own still-live row.
+      this.db.prepare('DELETE FROM companies WHERE id=?').run(preview.other.id);
+      this.db.prepare('UPDATE companies SET name=@name,business_summary=@business_summary,sector=@sector,website=@website,board_size=@board_size,other_board_members=@other_board_members,meeting_cadence=@meeting_cadence,notes=@notes,updated_at=CURRENT_TIMESTAMP WHERE id=@id').run({ ...v, id: preview.keep.id });
+      if (chosenName !== preview.keep.name.toLowerCase()) this.db.prepare("INSERT OR IGNORE INTO company_aliases(company_id,name,source) VALUES (?,?,'rename')").run(preview.keep.id, preview.keep.name);
+      return this.getCompany(preview.keep.id)!;
+    })();
+  }
 
   createPosition(input: PositionInput): Position { const v = validatePosition(input); const result = this.db.prepare('INSERT INTO positions(company_id,status,position_type,start_date,end_date,expected_decision_date,notes) VALUES (@company_id,@status,@position_type,@start_date,@end_date,@expected_decision_date,@notes)').run(v); return this.one<Position>('SELECT * FROM positions WHERE id=?', result.lastInsertRowid); }
   updatePosition(id: number, input: PositionInput): Position { const v = validatePosition(input); const result = this.db.prepare('UPDATE positions SET company_id=@company_id,status=@status,position_type=@position_type,start_date=@start_date,end_date=@end_date,expected_decision_date=@expected_decision_date,notes=@notes,updated_at=CURRENT_TIMESTAMP WHERE id=@id').run({ ...v, id: positiveId(id, 'Position') }); this.ensureChange(result, 'Position'); return this.one<Position>('SELECT * FROM positions WHERE id=?', id); }
