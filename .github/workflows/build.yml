@@ -62,7 +62,23 @@ jobs:
           $app.Refresh()
           if ($app.HasExited -and $app.ExitCode -ne 0) { throw "Installed app exited with code $($app.ExitCode)" }
           if (-not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F | Out-Null }
-          Remove-Item -LiteralPath $appExe.FullName -Force
+          for ($i = 0; $i -lt 30; $i++) {
+            $app.Refresh()
+            if ($app.HasExited) { break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $app.HasExited) { throw 'App process did not exit before repair' }
+          $removed = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              Remove-Item -LiteralPath $appExe.FullName -Force -ErrorAction Stop
+              $removed = $true
+              break
+            } catch {
+              Start-Sleep -Seconds 1
+            }
+          }
+          if (-not $removed) { throw 'Could not remove application executable after app exit' }
           $repair = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installDir") -Wait -PassThru
           if ($repair.ExitCode -ne 0) { throw "Installer repair failed with exit code $($repair.ExitCode)" }
           if (-not (Test-Path $appExe.FullName)) { throw 'Installer repair did not restore the application executable' }
