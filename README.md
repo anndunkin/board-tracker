@@ -15,7 +15,7 @@ releases.
 
 ## Status
 
-Pre-release. Currently in planning (targeting v0.1.0).
+Current development version: v0.8.1. See [CHANGELOG.md](./CHANGELOG.md) for this version's dependency and security updates; the staged feature roadmap remains in [RELEASE_PLAN.md](./RELEASE_PLAN.md).
 
 ## Documents
 

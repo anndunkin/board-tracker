@@ -1,6 +1,6 @@
 {
   "name": "board-tracker",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "A desktop app for tracking board and advisory positions.",
   "private": true,
   "main": "dist/main/main.js",
@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
@@ -26,12 +26,15 @@
     "@vitejs/plugin-react": "^5.0.2",
     "concurrently": "^9.2.1",
     "cross-env": "^7.0.3",
-    "electron": "^43.3.0",
-    "electron-builder": "^26.0.12",
+    "electron": "^43.8.13",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.2",
-    "vite": "^7.1.7",
-    "vitest": "^3.2.4",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12",
     "wait-on": "^8.0.3"
+  },
+  "overrides": {
+    "minimatch": "11.0.1"
   },
   "build": {
     "appId": "com.dunkinglobaladvisors.boardtracker",
@@ -81,6 +84,6 @@
       "installerHeaderIcon": "assets/icon.ico",
       "deleteAppDataOnUninstall": false
     },
-    "copyright": "Copyright \u00a9 2026 Ann Dunkin"
+    "copyright": "Copyright © 2026 Ann Dunkin"
   }
 }
