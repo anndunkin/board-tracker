@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1] - 2026-11-29
+
+### Security
+- Updated the shipped Electron runtime to 43.8.13 and refreshed the Electron Builder, Vite, and Vitest toolchain.
+- Updated the React runtime and applied a scoped `minimatch` override for Electron Builder's packaging dependency graph.
+- Refreshed vulnerable transitive build and test dependencies in the lockfile.
+- Moved the Windows build workflow to Node.js 22 and pinned GitHub Actions to verified release commit SHAs.
+- Full `npm audit` is clean; the Windows PR workflow runs tests, type-checking, installer build, and install/launch/repair/uninstall smoke coverage. The repair test waits for app shutdown before removing the executable.
+
 ## [0.8.0] — 2026-08-22
 
 ### Added
