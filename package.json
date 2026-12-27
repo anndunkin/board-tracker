@@ -41,7 +41,8 @@
     "axios": "1.22.0",
     "app-builder-lib": {
       "semver": "7.8.6"
-    }
+    },
+    "node-gyp": "13.2.0"
   },
   "build": {
     "appId": "com.dunkinglobaladvisors.boardtracker",
