@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.2] - 2026-12-27
+
+### Security
+- Updated Electron from 43.x to 45.8.2. Support for Electron 43 is scheduled to end on January 4, 2027.
+- Patched Electron Builder's packaging dependencies: `minimatch` 11.0.13, `tar` 8.1.8, `cross-spawn` 7.1.2 and `semver` 7.8.6. Updated `node-gyp` to 13.2.0, which `tar` 8 requires for native-module builds.
+- Clipboard copies now wait for completion, because Electron 44 made `clipboard.writeText` asynchronous.
+- Updated the pinned setup-node and release-publishing GitHub Actions.
+- Updated `better-sqlite3` from 12.x to 13.2.0. It ships one Windows binary that works across Node.js and Electron versions, so builds no longer recompile it for each Electron release. Existing data files open unchanged.
+- Installing or testing from source now requires Node.js 22 or later.
+
 ## [0.8.1] - 2026-11-29
 
 ### Security
