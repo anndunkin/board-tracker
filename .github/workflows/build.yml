@@ -46,6 +46,19 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: npm run package:win
 
+      - name: Verify packaged SQLite binding
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = 'node_modules/better-sqlite3/prebuilds/win32-x64.node'
+          $unpacked = 'dist/win-unpacked/resources/app.asar.unpacked'
+          $bindings = @(Get-ChildItem $unpacked -Recurse -Filter '*.node')
+          if ($bindings.Count -ne 1) { throw "Expected one packaged native binding, found $($bindings.Count)" }
+          $expected = (Get-FileHash $source -Algorithm SHA256).Hash
+          $actual = (Get-FileHash $bindings[0].FullName -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw 'Packaged SQLite binding differs from the published package' }
+          Write-Host "PASS: packaged SQLite binding matches better-sqlite3 ($actual)"
+
       - name: Smoke test installer install, launch, and uninstall
         shell: pwsh
         run: |
