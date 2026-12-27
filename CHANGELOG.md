@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### CI
+- Test installers built by GitHub are uploaded only on manual runs, kept for 1 day at most, and deleted when a newer one replaces them or a release is published. Release downloads are unchanged.
+
 ## [0.8.2] - 2026-12-27
 
 ### Security
