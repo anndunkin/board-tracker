@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.2] - 2026-12-27
+
+### Security
+- Updated Electron from 43.x to 44.13.3. Support for Electron 43 is scheduled to end on January 4, 2027.
+- Patched Electron Builder's packaging dependencies: `minimatch` 11.0.13, `tar` 8.1.8, `cross-spawn` 7.1.2 and `semver` 7.8.6.
+- Clipboard copies now wait for completion, because Electron 44 made `clipboard.writeText` asynchronous.
+- Updated the pinned setup-node and release-publishing GitHub Actions.
+- `better-sqlite3` stays on 12.11.1, which does not compile against Electron 45, so moving past Electron 44 requires the 13.x upgrade first.
+
 ## [0.8.1] - 2026-11-29
 
 ### Security
