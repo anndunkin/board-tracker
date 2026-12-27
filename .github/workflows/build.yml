@@ -6,9 +6,11 @@ on:
     tags: ["v*.*.*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write   # needed to delete test installers that are no longer needed
 
 jobs:
   build:
@@ -102,15 +104,33 @@ jobs:
           if (Test-Path $appExe.FullName) { throw 'Application executable remains after uninstall' }
           Write-Host 'PASS: installer install, application launch, and uninstall'
 
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: board-tracker-windows-installer
-          path: dist/*.exe
-
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: dist/*.exe
           generate_release_notes: true
+
+      # Runs before a new test installer is uploaded, and after a release is published.
+      # Only workflow artifacts are deleted; installers on GitHub Releases are not touched.
+      - name: Delete test installers that are no longer needed
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IDS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=board-tracker-windows-installer&per_page=100" --jq '.artifacts[] | select(.expired | not) | .id')
+          for ID in $IDS; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID"
+            echo "Deleted test installer artifact $ID"
+          done
+
+      - name: Upload installer artifact
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: board-tracker-windows-installer
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 1
