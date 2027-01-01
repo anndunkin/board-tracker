@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.8.3] - 2027-01-01
+
+### Security
+- Updated Electron from 45.8.2 to 45.8.3.
+- Patched packages used to build and package the app: `minimatch` 11.0.31, `tar` 8.2.3 and `js-yaml` 4.3.3.
+- The npm audit reports no known vulnerabilities.
+
 ### CI
 - Test installers built by GitHub are uploaded only on manual runs, kept for 1 day at most, and deleted when a newer one replaces them or a release is published. Release downloads are unchanged.
 
