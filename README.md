@@ -15,7 +15,7 @@ releases.
 
 ## Status
 
-Current development version: v0.8.2. See [CHANGELOG.md](./CHANGELOG.md) for this version's dependency and security updates; the staged feature roadmap remains in [RELEASE_PLAN.md](./RELEASE_PLAN.md).
+Current development version: v0.8.3. See [CHANGELOG.md](./CHANGELOG.md) for this version's dependency and security updates; the staged feature roadmap remains in [RELEASE_PLAN.md](./RELEASE_PLAN.md).
 
 ## Documents
 
