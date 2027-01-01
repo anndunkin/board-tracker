@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### CI
+- The Windows build now installs the previous release, saves test records in it, upgrades, and checks that the records are unchanged. It repeats the check after a repair and after an uninstall.
+- Updated build and test tools: `@types/node` 22.20.8, `@types/react` 19.3.4 and `@types/react-dom` 19.3.0.
+
 ## [0.8.3] - 2027-01-01
 
 ### Security

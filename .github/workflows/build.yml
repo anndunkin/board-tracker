@@ -104,6 +104,14 @@ jobs:
           if (Test-Path $appExe.FullName) { throw 'Application executable remains after uninstall' }
           Write-Host 'PASS: installer install, application launch, and uninstall'
 
+      # Installs the previous release, saves records in it, then checks that an
+      # upgrade, a repair and an uninstall keep them.
+      - name: Test upgrading from the previous release
+        run: node scripts/upgrade-test.mjs
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
