@@ -85,7 +85,12 @@ async function withApp(dir, work) {
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('Could not connect to the app window')); });
     const waiting = new Map();
-    socket.onmessage = ({ data }) => { const m = JSON.parse(data); waiting.get(m.id)?.(m); waiting.delete(m.id); };
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      const answer = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (typeof answer === 'function') answer(message);
+    };
     let id = 0;
     /** Runs fn(...args) inside the app window, where its data functions live. */
     const call = (fn, ...args) => new Promise((resolve, reject) => {
