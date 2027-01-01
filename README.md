@@ -26,6 +26,10 @@ extraction from documents is Perplexity-assisted: the app itself never
 calls an external AI API. See RELEASE_PLAN.md for the v0.4.0 import
 workflow.
 
+## Testing
+
+`npm test` runs the unit tests. The Windows build on GitHub also runs `scripts/upgrade-test.mjs`. It installs the previous release, saves test records in it, then checks that upgrading, repairing and uninstalling all keep them. It runs only on GitHub's Windows machines because it installs and removes the app.
+
 ## License
 
 Private use — Dunkin Global Advisors.
