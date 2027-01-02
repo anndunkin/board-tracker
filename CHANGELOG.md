@@ -5,6 +5,7 @@
 ### CI
 - The Windows build now installs the previous release, saves test records in it, upgrades, and checks that the records are unchanged. It repeats the check after a repair and after an uninstall.
 - Updated build and test tools: `@types/node` 22.20.8, `@types/react` 19.3.4 and `@types/react-dom` 19.3.0.
+- Updated build and test tools to new major versions: `@vitejs/plugin-react` 6.4.0, `concurrently` 10.1.0, `cross-env` 10.1.0, `typescript` 7.1.2, `vite` 8.4.6, `vitest` 5.1.2 and `wait-on` 9.5.1. No app code changed.
 
 ## [0.8.3] - 2027-01-01
 
